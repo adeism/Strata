@@ -45,6 +45,9 @@ engine's own `answering: … tok/s` log line (241.3 measured vs 243.6 reported).
   value cache for speed, so it is a speed choice, not a quality one.
 * **`UD-Q4_K_XL` stays usable at 128K** (6,597 / 209.4) because the expert cache
   absorbs the spill — unlike a plain mmap load, which collapses to 1.8k prefill.
+* **Vision is effectively free.** 4/4 checks on a test image (invoice number,
+  total, shape count, region), and text throughput is unchanged: 6,972 vs 7,176
+  prefill, 253.4 vs 250.4 decode, +71 MiB VRAM.
 
 ### Context is not the limit; weights are
 
@@ -113,9 +116,9 @@ the per-buffer breakdown of the logs.
 
 ## Not proven
 
-Text only — vision was never exercised. One retrieval check at 256K, not a
-scored quality benchmark. `--ple q8` (21.8 GB engram, ~6% lower KLD) untested.
-512K is outside Qwen's envelope (262,144 reasoning + 131,072 answer).
+One retrieval check at 256K and one vision check, not a scored quality
+benchmark. `--ple q8` (21.8 GB engram, ~6% lower KLD) untested. 512K is outside
+Qwen's envelope (262,144 reasoning + 131,072 answer).
 
 ---
 

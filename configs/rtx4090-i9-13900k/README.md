@@ -36,6 +36,35 @@ Four results that contradict the usual advice:
   by KLD, and the expert cache absorbs the spill — the opposite of a plain mmap
   load, which collapses.
 
+## Vision
+
+`--vision yes`, with `mmproj-BF16.gguf` in the model folder.
+
+| Test | Image | Prompt | First token | Result |
+|---|---|---|---|---|
+| Invoice number, total, shape count, region | 13.3 KB PNG | 362 tok | 1.27 s | **4/4 correct** |
+
+What it costs for text work, same 128K configuration:
+
+| | Prefill | Decode | VRAM |
+|---|---|---|---|
+| text only | 7,176 | 250.4 | 22,036 |
+| vision loaded | 6,972 | 253.4 | 22,107 |
+
+Vision is **effectively free here**: ~1–3% (inside noise) and +71 MiB of VRAM.
+
+One catch: Strata's own fetch of the picture reader failed on this machine
+(`the picture reader could not be fetched: pictures are off`). The file must be
+put in the model folder by hand:
+
+```
+mmproj-BF16.gguf   902,822,144 bytes
+sha256 db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e
+```
+
+With the file present, `--vision yes` starts the engine with the encoder and the
+API accepts images.
+
 ## The machine
 
 | Component | Detail |
