@@ -1,18 +1,26 @@
-# Strata — with a measured Qwen4-35B-A3B setup for a 24 GB RTX 4090
+# Qwen4-35B-A3B on a 24 GB RTX 4090 — measured Strata configuration
 
-This is a fork of [Niko1221/Strata](https://github.com/Niko1221/Strata). It adds
-one thing: a **measured configuration** for Qwen4-35B-A3B on a specific machine,
-plus the numbers behind every choice. The engine itself is unchanged.
+> **Forked from [Niko1221/Strata](https://github.com/Niko1221/Strata)** (MIT).
+> The engine, the installers and every default are the Strata authors' work and
+> are **unmodified** here. This fork adds one thing: a measured configuration
+> for Qwen4-35B-A3B on one specific machine, with the numbers behind it.
+> To install Strata itself, use [upstream Releases](https://github.com/Niko1221/Strata/releases/latest).
 
-👉 **[configs/rtx4090-i9-13900k](configs/rtx4090-i9-13900k/)** — hardware notes,
-the full matrix, and `launch.ps1` with three profiles.
+Everything below was measured on this box, not copied from a vendor table.
+
+**Machine:** RTX 4090 24,563 MiB (driver 616.92) · i9-13900K 24C/32T · 128 GB ·
+Windows 11 build 26200 · Strata 0.2.27, `strata-q4-lite` 0.1.74 (cuda13)
+
+**Models:** `unsloth/Qwen4-35B-A3B-GGUF` @ `85a51187…` — `UD-IQ4_XS` 29.84 GiB
+(fits fully in VRAM), `UD-Q4_K_XL` 33.75 GiB (experts must live in host RAM)
 
 ---
 
-## Measured results
+## Results
 
-RTX 4090 24 GB · i9-13900K · 128 GB · Windows 11 · Strata 0.2.27 /
-`strata-q4-lite` 0.1.74 (cuda13) · Unsloth GGUFs @ `85a51187…`
+Prefill = `prompt_tokens / t_first_token` (first token of any kind). Decode =
+`(completion_tokens - 1) / (total - t_first_token)`, cross-checked against the
+engine's own `answering: … tok/s` log line (241.3 measured vs 243.6 reported).
 
 | Build | Ctx | KV | MTP | Prompt | Prefill tok/s | Decode tok/s | VRAM |
 |---|---|---|---|---|---|---|---|
@@ -24,77 +32,101 @@ RTX 4090 24 GB · i9-13900K · 128 GB · Windows 11 · Strata 0.2.27 /
 | UD-IQ4_XS | 262,144 | int8 | on | 233,815 | 6,762 | 212.2 | 22,116 |
 | **UD-IQ4_XS** | **262,144** | **q4_0** | **on** | 233,815 | 6,287 | **242.3** | 22,131 |
 
-What the numbers say, including where they disagree with the usual advice:
+### What the numbers say
 
-* **MTP adds only +3.8% at 128K and +1.5% at 256K.** The expert cache already
-  hits 99.8–99.9%, so the forward pass is not the bottleneck a drafter can fix.
-* **fp16 KV is slower than int8** (7,176 → 5,717 prefill). The extra cache
-  displaces expert-cache room; on 24 GB, "fp16 for quality" is a net loss.
+* **MTP adds only +3.8% at 128K and +1.5% at 256K** — not the ~1.3x seen on
+  other builds. The expert cache already hits 99.8–99.9%, so the forward pass is
+  no longer the bottleneck a drafter can fix.
+* **fp16 KV is slower than int8** (7,176 → 5,717 prefill; 250.4 → 230.7 decode).
+  The larger cache displaces expert-cache room. On 24 GB, "fp16 for quality" is
+  a net loss.
 * **`q4_0` KV at 256K is the fastest configuration measured**, +14% over int8,
-  because the smaller K/V leaves more VRAM for hot experts.
+  because the smaller K/V leaves more VRAM for hot experts. That trades a 4-bit
+  value cache for speed, so it is a speed choice, not a quality one.
 * **`UD-Q4_K_XL` stays usable at 128K** (6,597 / 209.4) because the expert cache
-  absorbs the spill — unlike a plain mmap load, which collapses.
+  absorbs the spill — unlike a plain mmap load, which collapses to 1.8k prefill.
 
-Reproduce it:
+### Context is not the limit; weights are
 
-```powershell
-.\configs\rtx4090-i9-13900k\launch.ps1 -Profile speed          # print the command
-.\configs\rtx4090-i9-13900k\launch.ps1 -Profile balanced -Run  # start 256K
-```
+Qwen4-35B-A3B is a hybrid SSM + sparse-attention MoE: only 10 of 41 blocks are
+full attention, so the KV cache grows slowly (20.0 KiB/token f16 — cross-checked
+against the server: 149,248 × 20 KiB = 2,915 MiB, exactly the reported buffer).
+On a 24 GB card the **weights** are the constraint, which is why the quant choice
+decides everything, and why placement of the experts is worth more than any
+sampling tweak.
 
 ---
 
-# Upstream Strata
+## Use it
 
-Free, open source, and yours to run. Run large models on your own computer —
-desktop or terminal — with no account.
+`configs/rtx4090-i9-13900k/launch.ps1` — dry-run by default, `-Run` to start.
 
-## Models
-
-| Model | Notes |
-|---|---|
-| **Qwen4-35B-A3B** | this fork's focus: 35B MoE, 1M context, vision, MTP |
-| Qwen3.8-Flash-Next | |
-| Tencent Hy4-Flash | |
-| Qwen3.6-35B-A3B · Ornith-1.5-35B-A3B | |
-| Inkling 2 Mini | |
-
-## Install
-
-Download the app for Windows, Linux or macOS from
-[Releases](https://github.com/Niko1221/Strata/releases/latest), or run the
-terminal installer:
+| Profile | Build | Ctx | KV | MTP | Effort | Measured |
+|---|---|---|---|---|---|---|
+| **speed** | UD-IQ4_XS | 131,072 | int8 | on | off | 7,176 / **250.4** |
+| **balanced** | UD-IQ4_XS | 262,144 | int8 | on | high | 6,762 / **212.2** |
+| **quality** | UD-Q4_K_XL | 131,072 | int8 | on | xhigh | 6,597 / **209.4** |
 
 ```powershell
-irm -TimeoutSec 120 https://github.com/Niko1221/Strata/releases/latest/download/install.ps1 | iex
-strata launch
+.\configs\rtx4090-i9-13900k\launch.ps1 -Profile speed              # print only
+.\configs\rtx4090-i9-13900k\launch.ps1 -Profile balanced -Run      # start 256K
+.\configs\rtx4090-i9-13900k\launch.ps1 -Profile quality -GgufDir 'D:\models\UD-Q4_K_XL' -Run
 ```
 
-Docker (`unsloth`-style images), Homebrew and WinGet are covered in
-[docs/INSTALL.md](docs/INSTALL.md).
+Two extra swaps worth knowing: `-kv q4_0` on the balanced profile reaches
+242.3 tok/s at 256K, and `-effort xhigh` adds thinking depth without changing
+per-token throughput.
 
-## Hardware
+---
 
-| Supported | Guide |
-|---|---|
-| NVIDIA RTX 20 / 30 / 40 / 50 series | [NVIDIA setup](docs/INSTALL.md#what-you-need) |
-| AMD RX 7700–7900, RX 9060–9070, AI PRO R9700 | [AMD setup](docs/AMD_HIP.md) |
-| Intel Arc (Linux) | [Intel setup](docs/INTEL_ARC.md) |
-| Apple Silicon M1 or newer | [Mac setup](docs/MAC.md) |
-| NVIDIA DGX Spark, AMD Strix Halo | [docs](docs/) |
+## Traps found on this machine
 
-## Tools
+All of these looked like "the model is slow" and were configuration, found in
+the per-buffer breakdown of the logs.
 
-`strata connect` prints the setup for Claude Code, Codex CLI, OpenCode,
-oh-my-pi, Hermes Agent, OpenClaw and others, through the OpenAI- and
-Anthropic-compatible APIs.
+1. **`--moe-cache-mib auto` allocates nothing when `--cpu-moe` is set.**
+   13,902 MiB idle, no "MoE cache size" line, decode 54.7 tok/s. With an
+   explicit size the cache is 11,995 MiB and decode rises to 89.1 tok/s.
+2. **Automatic placement fails in both directions.** It once left 2,054 MiB on
+   the GPU and pushed 17,501 MiB to host; another time it packed 23,290 MiB onto
+   the GPU and left 88 MiB free, collapsing prefill to 68.9 tok/s.
+3. **`--kv k8v4` is slow on Unsloth GGUF builds** (25.8 tok/s vs 58–64 for
+   int8/fp16/q4_0, per upstream's own measurement). `k8v8` has no Qwen4 entry in
+   the KV size table and should not be used for this model.
+4. **Bigger ubatch is not always faster.** For an all-resident build, 2048 at
+   128K leaves ~300 MiB free and prefill falls from ~7,200 to ~2,400 tok/s.
+5. **Thinking can consume the whole budget.** The engine reports
+   `the reply reached max tokens while still thinking`; set
+   `reasoning_budget_tokens` when an answer is required.
 
-## Notes about this fork
+---
 
-* The engine, the installers and the defaults are **upstream's, unmodified**.
-  This fork only adds `configs/`.
-* Results above are from one machine. A configuration without numbers is a
-  guess; the raw runs are under `configs/rtx4090-i9-13900k/` and the audit
-  behind them is in a separate repository.
-* MIT licensed, same as upstream. Full documentation:
-  [docs](docs/) · [upstream repo](https://github.com/Niko1221/Strata).
+## Method notes
+
+* A unique nonce sits **before** the document, so no prefix cache can serve it.
+* Prefill is timed to the first generated token of any kind. With thinking on,
+  the first tokens are reasoning, so timing the first *answer* token would mark
+  the end of thinking, not the start of prefill.
+* Decode by differencing two run lengths was **discarded**: prefill variance is
+  the same order as the decode window, which made it wrong by nearly 2x.
+* One server at a time; VRAM confirmed free before each start.
+
+## Not proven
+
+Text only — vision was never exercised. One retrieval check at 256K, not a
+scored quality benchmark. `--ple q8` (21.8 GB engram, ~6% lower KLD) untested.
+512K is outside Qwen's envelope (262,144 reasoning + 131,072 answer).
+
+---
+
+## Attribution and license
+
+* **Upstream:** [Niko1221/Strata](https://github.com/Niko1221/Strata) — model
+  support, the `q4-lite` engine, installers, app and docs are all theirs.
+  This fork changes none of it.
+* **What this fork adds:** `configs/` only — hardware notes, the measurement
+  matrix, and `launch.ps1`.
+* **License:** MIT, inherited from upstream. See [LICENSE](LICENSE).
+* **Getting Strata:** [Releases](https://github.com/Niko1221/Strata/releases/latest)
+  or `irm https://github.com/Niko1221/Strata/releases/latest/download/install.ps1 | iex`.
+* **Issues about the engine** belong upstream, not in this fork.
