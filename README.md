@@ -30,14 +30,16 @@ engine's own `answering: … tok/s` log line (241.3 measured vs 243.6 reported).
 | UD-Q4_K_XL | 131,072 | int8 | on | 119,927 | 6,597 | 209.4 | 22,099 |
 | **UD-IQ4_XS** | **131,072** | **int8** | **on (Dec 7)** | 119,924 | 7,152 | **256.6** | same |
 | **UD-Q4_K_XL** | **131,072** | **int8** | **on (Dec 7)** | 119,924 | 7,154 | **241.5** | same |
+| **UD-IQ4_XS** | **262,144** | **int8** | **on (Dec 7)** | 233,813 | 6,545 | **249.0** | same |
 | UD-IQ4_XS | 262,144 | int8 | off | 233,815 | 6,744 | 209.0 | 22,098 |
 | UD-IQ4_XS | 262,144 | int8 | on | 233,815 | 6,762 | 212.2 | 22,116 |
-| **UD-IQ4_XS** | **262,144** | **q4_0** | **on** | 233,815 | 6,287 | **242.3** | 22,131 |
+| **UD-IQ4_XS** | **262,144** | **q4_0** | **on (Dec 5)** | 233,815 | 6,287 | **242.3** | 22,131 |
 
 ### What the numbers say
 
 * **MTP (Dec 7 sidecar) adds +6.1% on UD-Q4_K_XL and +6.6–13% on UD-IQ4_XS**
-  at 128K in a paired 6-run A/B, and +1.5% at 256K. Still not the ~1.3x seen on
+  at 128K in a paired 6-run A/B, and **+13.6% at 256K** (219.1 → 249.0 tok/s).
+  Still not the ~1.3x seen on
   other builds: the expert cache already hits 99.8–99.9%, so the forward pass is
   no longer the bottleneck a drafter can fix.
 * **fp16 KV is slower than int8** (7,176 → 5,717 prefill; 250.4 → 230.7 decode).
@@ -60,13 +62,14 @@ SHA-256 `09ee7b…d7cf6`) replaces the Dec 5 one. Convert it with the shipped
 928 → 926 MiB). The sidecar's `token_embd`/`output` tensors can be skipped
 because the engine uses the main model's embedding and head (slim `mtp-rt`).
 
-Paired A/B: 6 runs per arm, identical prompt (119,924 tokens), `--spec 3`,
-`--kv int8`, `--max-context 131072`.
+Paired A/B: 6 runs per arm, identical prompts (119,924 tokens at 128K; 233,813 at
+256K), `--spec 3`, `--kv int8`, `--max-context` 131072 (128K) or 262144 (256K).
 
 | Build | MTP Dec 5 | MTP Dec 7 | Delta |
 |---|---:|---:|---:|
 | UD-Q4_K_XL | 227.6 tok/s | **241.5 tok/s** | +6.1% |
 | UD-IQ4_XS | 227.0 tok/s | **256.6 tok/s** | +13.0% (5-run 240.7 → 256.6 = +6.6%) |
+| UD-IQ4_XS @ 262,144 | 219.1 tok/s | **249.0 tok/s** | +13.6% |
 
 Prefill is unchanged. The draft acceptance **rate** falls (76.6% → 65.3% and
 76.8% → 61.0%) while proposals per request rise: the new drafter accepts longer
@@ -92,7 +95,7 @@ sampling tweak.
 | Profile | Build | Ctx | KV | MTP | Effort | Measured |
 |---|---|---|---|---|---|---|
 | **speed** | UD-IQ4_XS | 131,072 | int8 | on | off | 7,176 / **256.6** |
-| **balanced** | UD-IQ4_XS | 262,144 | int8 | on | high | 6,762 / **212.2** |
+| **balanced** | UD-IQ4_XS | 262,144 | int8 | on | high | 6,545 / **249.0** |
 | **quality** | UD-Q4_K_XL | 131,072 | int8 | on | xhigh | 6,597 / **241.5** |
 
 ```powershell
@@ -105,8 +108,9 @@ Two extra swaps worth knowing: `-kv q4_0` on the balanced profile reaches
 242.3 tok/s at 256K, and `-effort xhigh` adds thinking depth without changing
 per-token throughput.
 
-Speed and quality rows above use the **Dec 7 MTP sidecar** (2026-12-08 A/B);
-balanced was measured with the Dec 5 one.
+Speed, balanced and quality rows above use the **Dec 7 MTP sidecar**
+(2026-12-08 A/B). The `q4_0` 256K row in Results was measured with the Dec 5
+sidecar and has not been re-measured with the new one.
 
 ---
 
